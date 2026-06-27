@@ -1,0 +1,9 @@
+{
+  "name": "bump-version-test",
+  "version": "1.2.0",
+  "description": "Test harness for the bump-version GitHub workflows (mirrors mcp-server structure)",
+  "private": true,
+  "dependencies": {
+    "@browserstack/mcp-server": "1.2.20"
+  }
+}

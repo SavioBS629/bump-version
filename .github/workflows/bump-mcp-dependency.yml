@@ -1,0 +1,99 @@
+name: "Bump @browserstack/mcp-server Dependency"
+
+# For: remote-mcp-server.
+# Bumps the `@browserstack/mcp-server` dependency in package.json +
+# package-lock.json (version, resolved URL, integrity), then opens a PR.
+# Leave 'version' blank to pick up the latest published release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Target @browserstack/mcp-server version (e.g. 1.2.25). Blank = latest."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  DEP_NAME: "@browserstack/mcp-server"
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Checkout source code"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Set up Node.js"
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          registry-url: "https://registry.npmjs.org/"
+
+      - name: "Resolve target version"
+        id: resolve
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -e
+          OLD_VERSION=$(node -p "(require('./package.json').dependencies||{})['$DEP_NAME'] || ''")
+
+          if [ -n "$INPUT_VERSION" ]; then
+            # Validate semver before using it anywhere.
+            case "$INPUT_VERSION" in
+              [0-9]*.[0-9]*.[0-9]*) NEW_VERSION="$INPUT_VERSION" ;;
+              *) echo "Invalid version: $INPUT_VERSION"; exit 1 ;;
+            esac
+          else
+            NEW_VERSION=$(npm view "$DEP_NAME" version)
+          fi
+
+          echo "Current: ${OLD_VERSION:-<none>}  ->  Target: $NEW_VERSION"
+
+          if [ "$OLD_VERSION" = "$NEW_VERSION" ]; then
+            echo "Already at $NEW_VERSION; nothing to do."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "old_version=$OLD_VERSION" >> "$GITHUB_OUTPUT"
+          echo "new_version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: "Install the new dependency version"
+        if: steps.resolve.outputs.changed == 'true'
+        env:
+          NEW: ${{ steps.resolve.outputs.new_version }}
+        run: |
+          set -e
+          # Updates package.json + package-lock.json (version, resolved, integrity).
+          npm install "$DEP_NAME@$NEW" --save-exact
+
+      - name: "Create branch, commit, and open PR"
+        if: steps.resolve.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW: ${{ steps.resolve.outputs.new_version }}
+          OLD: ${{ steps.resolve.outputs.old_version }}
+          BASE_REF: ${{ github.ref_name }}
+        run: |
+          set -e
+          BRANCH="chore/bump-mcp-server-$NEW"
+
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+
+          git checkout -b "$BRANCH"
+          git add package.json package-lock.json
+          git commit -m "chore: bump $DEP_NAME to $NEW"
+          git push --force-with-lease origin "$BRANCH"
+
+          gh pr create \
+            --base "$BASE_REF" \
+            --head "$BRANCH" \
+            --title "Bump $DEP_NAME to $NEW" \
+            --body "Bumps \`$DEP_NAME\` from \`${OLD:-unknown}\` to \`$NEW\`. Only package.json and package-lock.json change (version, resolved URL, integrity hash)."
